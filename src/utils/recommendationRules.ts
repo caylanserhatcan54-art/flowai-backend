@@ -1,0 +1,16 @@
+export const recommendationRules = {
+  "fashion": ["shoes", "bags", "accessories"],
+  "shoes": ["bags", "fashion"],
+  "bags": ["fashion", "accessories"],
+  "phone": ["phone-accessory"],
+  "phone-accessory": ["phone", "electronics"],
+  "electronics": ["phone-accessory", "home"],
+  "tools": ["home", "auto"],
+  "kitchen": ["home"],
+  "home": ["kitchen"],
+  "toy": ["gift"],
+  "cosmetics": ["fashion", "accessories"],
+  "pet": ["pet", "home"],
+  "auto": ["tools"],
+  "other": [],
+};

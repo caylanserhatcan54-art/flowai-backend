@@ -1,112 +1,95 @@
 import { Router } from "express";
+import { db } from "../config/firebase-admin";   // 🔥 ÖNEMLİ
 import bcrypt from "bcryptjs";
-import jwt from "jsonwebtoken";
-import { firestore } from "@config/firebase";
 
 export const authRouter = Router();
 
-/* ===========================
-   REGISTER
-=========================== */
+/**
+ * REGISTER
+ */
 authRouter.post("/register", async (req, res) => {
-  console.log("REGISTER BODY:", req.body); // ← Debug
-
   try {
-    const { shopName, email, password } = req.body;
+    console.log("➡️ REGISTER HIT:", req.body);
 
-    if (!shopName || !email || !password) {
-      return res.status(400).json({ error: "Eksik bilgiler" });
+    const { email, password, shopName } = req.body;
+
+    if (!email || !password || !shopName) {
+      return res.json({ success: false, error: "missing_fields" });
     }
 
-    const existing = await firestore
-      .collection("shops")
-      .where("email", "==", email)
-      .get();
+    const userRef = db.collection("users").doc(email);
+    const userSnap = await userRef.get();
 
-    if (!existing.empty) {
-      return res.status(400).json({ error: "Bu e-posta zaten kayıtlı." });
+    if (userSnap.exists) {
+      return res.json({ success: false, error: "email_already_exists" });
     }
 
-    const hashed = await bcrypt.hash(password, 10);
+    const hashedPassword = await bcrypt.hash(password, 10);
+    const shopId = Date.now().toString();
 
-    const shopRef = await firestore.collection("shops").add({
-      shopName,
+    await userRef.set({
       email,
-      password: hashed,
-      createdAt: Date.now(),
+      password: hashedPassword,
+      shopId,
+      shopName,
+      createdAt: new Date(),
+    });
+
+    await db.collection("shops").doc(shopId).set({
+      name: shopName,
+      ownerEmail: email,
+      plan: "standard",
+      createdAt: new Date(),
     });
 
     return res.json({
       success: true,
-      shopId: shopRef.id,
+      shopId,
+      email,
+      shopName,
     });
   } catch (err) {
-    console.error("Register error:", err);
-    return res.status(500).json({ error: "Sunucu hatası" });
+    console.error("REGISTER ERROR:", err);
+    return res.status(500).json({ success: false, error: err.message });
   }
 });
 
-/* ===========================
-   LOGIN
-=========================== */
+/**
+ * LOGIN
+ */
 authRouter.post("/login", async (req, res) => {
   try {
+    console.log("➡️ LOGIN HIT:", req.body);
+
     const { email, password } = req.body;
 
-    console.log("LOGIN BODY:", req.body);
-
     if (!email || !password) {
-      return res.status(400).json({ success: false, error: "Eksik bilgiler" });
+      return res.json({ success: false, error: "missing_fields" });
     }
 
-    // Firestore'da mail arama
-    const snap = await firestore
-      .collection("shops")
-      .where("email", "==", email)
-      .get();
+    const userRef = db.collection("users").doc(email);
+    const userSnap = await userRef.get();
 
-    if (snap.empty) {
-      return res.status(400).json({ success: false, error: "E-posta bulunamadı" });
+    if (!userSnap.exists) {
+      return res.json({ success: false, error: "user_not_found" });
     }
 
-    // Tek dökümanı al
-    const shopDoc = snap.docs[0];
-    const shopData = shopDoc.data();
+    const user = userSnap.data();
+    const ok = await bcrypt.compare(password, user.password);
 
-    // Şifre kontrol
-    const isValid = await bcrypt.compare(password, shopData.password);
-    if (!isValid) {
-      return res.status(400).json({ success: false, error: "Şifre yanlış" });
+    if (!ok) {
+      return res.json({ success: false, error: "wrong_password" });
     }
 
-    // JWT oluştur
-    const token = jwt.sign(
-      { shopId: shopDoc.id },
-      process.env.JWT_SECRET!,
-      { expiresIn: "7d" }
-    );
-
-    console.log("🔥 LOGIN SUCCESS:", {
-      token,
-      shopId: shopDoc.id,
-      shopName: shopData.shopName,
-      email: shopData.email
-    });
-
-    // FRONTEND’E GİDECEK VERİ
     return res.json({
       success: true,
-      token,
-      shopId: shopDoc.id,
-      shopName: shopData.shopName,
-      email: shopData.email
+      token: Math.random().toString(36).substring(2),
+      shopId: user.shopId,
+      shopName: user.shopName,
+      email: user.email,
     });
-
   } catch (err) {
-    console.error("Login error:", err);
-    return res.status(500).json({
-      success: false,
-      error: "Sunucu hatası"
-    });
+    console.error("LOGIN ERROR:", err);
+    return res.status(500).json({ success: false, error: err.message });
   }
 });

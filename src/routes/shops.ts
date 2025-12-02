@@ -1,144 +1,57 @@
 import { Router } from "express";
-import { db } from "../config/firebase";
+import { db } from "../config/firebase-admin";
 
 export const shopRouter = Router();
 
-/* --------------------------------------
- * 1) MAĞAZA KAYDI
- * -------------------------------------- */
-shopRouter.post("/register", async (req, res) => {
+/* ---------------------------------------------------------
+   ÜRÜN KAYDETME → Chrome Extension
+--------------------------------------------------------- */
+shopRouter.post("/import-products", async (req, res) => {
   try {
-    const { name, platform, storeUrl, whatsappNumber } = req.body;
+    const { shopId, platform, products } = req.body;
 
-    if (!name || !platform || !storeUrl) {
-      return res.status(400).json({
-        error: "missing_fields",
-        details: "name, platform, storeUrl zorunlu.",
-      });
+    if (!shopId || !platform || !products) {
+      return res.status(400).json({ ok: false, error: "missing_fields" });
     }
 
-    const shopData = {
-      name,
-      platform,
-      storeUrl,
-      whatsappNumber: whatsappNumber || null,
-      settings: {
-        redirectToWhatsApp: false,
-        ownerModeEnabled: true,
-        showCompetitorPrices: false,
-      },
-      competitors: [],
-      createdAt: Date.now(),
-      updatedAt: Date.now(),
-    };
+    console.log("📥 Ürün import başladı:", { shopId, platform, adet: products.length });
 
-    const added = await db.collection("shops").add(shopData);
+    // ✔ Admin SDK koleksiyon yolu
+    const colRef = db
+      .collection("shops")
+      .doc(shopId)
+      .collection("platformlar")
+      .doc(platform)
+      .collection("urunler");
 
-    return res.json({
-      ok: true,
-      shopId: added.id,
-      shop: shopData,
-    });
-  } catch (err: any) {
-    return res.status(500).json({
-      error: "shop_register_failed",
-      details: err.message,
-    });
+    for (const p of products) {
+      await colRef.add(p);
+    }
+
+    return res.json({ ok: true });
+  } catch (err) {
+    console.error("❌ ImportProducts Hatası:", err);
+    return res.json({ ok: false, error: err.message });
   }
 });
 
-/* --------------------------------------
- * 2) Mağaza Bilgisi
- * -------------------------------------- */
-shopRouter.get("/:shopId", async (req, res) => {
+/* ---------------------------------------------------------
+   MAĞAZA GETİR
+--------------------------------------------------------- */
+shopRouter.post("/get", async (req, res) => {
   try {
-    const snap = await db.collection("shops").doc(req.params.shopId).get();
-    if (!snap.exists) return res.status(404).json({ error: "shop_not_found" });
+    const { shopId } = req.body;
 
-    return res.json({
-      ok: true,
-      shopId: req.params.shopId,
-      shop: snap.data(),
-    });
-  } catch (err: any) {
-    return res.status(500).json({
-      error: "shop_get_failed",
-      details: err.message,
-    });
-  }
-});
+    const ref = db.collection("shops").doc(shopId).collection("bilgiler").doc("profil");
+    const snap = await ref.get();
 
-/* --------------------------------------
- * 3) Ayar Güncelleme
- * -------------------------------------- */
-shopRouter.put("/:shopId/settings", async (req, res) => {
-  try {
-    const { whatsappNumber, settings } = req.body;
-    const shopRef = db.collection("shops").doc(req.params.shopId);
-
-    const updateData: any = {
-      updatedAt: Date.now(),
-    };
-
-    if (whatsappNumber !== undefined) {
-      updateData.whatsappNumber = whatsappNumber;
+    if (!snap.exists) {
+      return res.json({ ok: false, error: "shop_not_found" });
     }
-
-    if (settings) {
-      updateData.settings = settings;
-    }
-
-    await shopRef.update(updateData);
-    const snap = await shopRef.get();
 
     return res.json({ ok: true, shop: snap.data() });
-  } catch (err: any) {
-    return res.status(500).json({
-      error: "settings_update_failed",
-      details: err.message,
-    });
-  }
-});
-
-/* --------------------------------------
- * 4) Rakip Ekle / Sil
- * -------------------------------------- */
-shopRouter.post("/:shopId/competitors", async (req, res) => {
-  try {
-    const { action, url } = req.body;
-
-    if (!action || !url)
-      return res.status(400).json({ error: "missing_fields" });
-
-    const shopRef = db.collection("shops").doc(req.params.shopId);
-    const snap = await shopRef.get();
-
-    if (!snap.exists) return res.status(404).json({ error: "shop_not_found" });
-
-    const competitors: string[] = snap.data()?.competitors || [];
-    let updated = competitors;
-
-    if (action === "add" && !competitors.includes(url)) {
-      updated = [...competitors, url];
-    }
-
-    if (action === "remove") {
-      updated = competitors.filter((c) => c !== url);
-    }
-
-    await shopRef.update({
-      competitors: updated,
-      updatedAt: Date.now(),
-    });
-
-    return res.json({
-      ok: true,
-      competitors: updated,
-    });
-  } catch (err: any) {
-    return res.status(500).json({
-      error: "competitors_update_failed",
-      details: err.message,
-    });
+  } catch (err) {
+    console.error("❌ GET SHOP Error:", err);
+    return res.json({ ok: false, error: err.message });
   }
 });
